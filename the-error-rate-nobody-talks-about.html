@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Error Rate Nobody Talks About — Machine Lucidity</title>
+<meta name="description" content="Your AI agent succeeds 85% of the time. That sounds impressive. It isn't. Here's the math that is quietly breaking every agentic deployment in production.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;1,400;1,600&family=DM+Sans:wght@300;400;500&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --ink: #1a1814;
+    --ink-mid: #3d3a35;
+    --ink-soft: #6b6760;
+    --ink-faint: #a09c96;
+    --paper: #faf8f4;
+    --paper-warm: #f2ede4;
+    --paper-rule: #e4ddd2;
+    --accent: #c0392b;
+    --accent-light: #fdf0ee;
+    --gold: #b5860d;
+    --success: #1a7a4a;
+    --warning: #b5600d;
+    --info: #185fa5;
+    --serif: 'Lora', Georgia, serif;
+    --sans: 'DM Sans', system-ui, sans-serif;
+    --mono: 'DM Mono', 'Courier New', monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #f0ece4;
+      --ink-mid: #ccc8bf;
+      --ink-soft: #908c84;
+      --ink-faint: #5a5650;
+      --paper: #18160f;
+      --paper-warm: #201e16;
+      --paper-rule: #2e2b22;
+      --accent: #e05a50;
+      --accent-light: #2a1210;
+      --gold: #d4a82a;
+      --success: #2ecc7a;
+      --warning: #e08020;
+      --info: #6aaee8;
+    }
+  }
+
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 17px;
+    line-height: 1.8;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    max-width: 700px;
+    margin: 0 auto;
+    padding: 3rem 1.75rem 6rem;
+  }
+
+  /* ── Publication header ── */
+  .pub-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 1.5rem;
+    margin-bottom: 2.25rem;
+    border-bottom: 1px solid var(--paper-rule);
+  }
+  .pub-name {
+    font-family: var(--serif);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--ink-soft);
+  }
+  .pub-sep { color: var(--paper-rule); }
+  .pub-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: var(--accent-light);
+    padding: 3px 9px;
+    border-radius: 3px;
+    border: 1px solid var(--accent);
+  }
+  .pub-date {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+  }
+
+  /* ── Headline block ── */
+  .category-kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.75rem;
+    display: block;
+  }
+  h1.headline {
+    font-family: var(--serif);
+    font-size: clamp(28px, 5.5vw, 44px);
+    font-weight: 600;
+    line-height: 1.12;
+    letter-spacing: -0.025em;
+    color: var(--ink);
+    margin-bottom: 1.1rem;
+  }
+  .deck {
+    font-family: var(--serif);
+    font-size: 19px;
+    font-style: italic;
+    font-weight: 400;
+    line-height: 1.55;
+    color: var(--ink-mid);
+    margin-bottom: 1.75rem;
+    padding-left: 1.1rem;
+    border-left: 3px solid var(--accent);
+  }
+
+  /* ── Byline ── */
+  .byline {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 1rem 0;
+    border-top: 1px solid var(--paper-rule);
+    border-bottom: 1px solid var(--paper-rule);
+    margin-bottom: 2.75rem;
+  }
+  .byline-avatar {
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    background: var(--paper-warm);
+    border: 1px solid var(--paper-rule);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--serif);
+    font-size: 14px; font-weight: 600;
+    color: var(--ink-mid);
+    flex-shrink: 0;
+  }
+  .byline-name { font-size: 14px; font-weight: 500; color: var(--ink); display: block; }
+  .byline-sub  { font-size: 12px; color: var(--ink-faint); display: block; }
+  .byline-meta {
+    margin-left: auto;
+    display: flex; gap: 18px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+  }
+
+  /* ── Prose ── */
+  p.lede {
+    font-family: var(--serif);
+    font-size: 20px;
+    line-height: 1.65;
+    color: var(--ink);
+    margin-bottom: 2rem;
+  }
+  p.lede::first-letter {
+    font-size: 5rem;
+    line-height: 0.72;
+    float: left;
+    margin: 0.08em 0.1em 0 0;
+    font-weight: 600;
+    color: var(--accent);
+    font-family: var(--serif);
+  }
+  p.body {
+    font-size: 16.5px;
+    line-height: 1.82;
+    color: var(--ink-mid);
+    margin-bottom: 1.5rem;
+  }
+  p.body strong { color: var(--ink); font-weight: 500; }
+
+  /* ── Section headings ── */
+  h2.sh {
+    font-family: var(--serif);
+    font-size: 23px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+    margin: 3rem 0 1.1rem;
+    padding-left: 14px;
+    border-left: 3px solid var(--accent);
+  }
+
+  /* ── Pull quote ── */
+  .pull {
+    font-family: var(--serif);
+    font-size: 22px;
+    font-style: italic;
+    line-height: 1.5;
+    color: var(--ink);
+    border-top: 2px solid var(--ink);
+    border-bottom: 2px solid var(--ink);
+    padding: 1.4rem 0;
+    margin: 2.5rem 0;
+  }
+
+  /* ── Callout box ── */
+  .callout {
+    background: #fffbf0;
+    border-left: 3px solid var(--gold);
+    padding: 1.1rem 1.4rem;
+    margin: 2.25rem 0;
+    font-size: 15px;
+    line-height: 1.7;
+    color: var(--ink-mid);
+    border-radius: 0 4px 4px 0;
+  }
+  @media (prefers-color-scheme: dark) {
+    .callout { background: #1e1a08; }
+  }
+  .callout strong { color: var(--ink); font-weight: 500; }
+
+  /* ── Inline code ── */
+  code {
+    font-family: var(--mono);
+    font-size: 13.5px;
+    background: var(--paper-warm);
+    border: 1px solid var(--paper-rule);
+    border-radius: 4px;
+    padding: 1px 6px;
+    color: var(--ink);
+  }
+
+  /* ── Metric cards ── */
+  .metric-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin: 2rem 0;
+  }
+  .metric-card {
+    background: var(--paper-warm);
+    border: 1px solid var(--paper-rule);
+    border-radius: 8px;
+    padding: 1.1rem 1rem;
+    text-align: center;
+  }
+  .metric-num {
+    font-family: var(--serif);
+    font-size: 30px;
+    font-weight: 600;
+    color: var(--accent);
+    display: block;
+    margin-bottom: 5px;
+  }
+  .metric-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink-faint);
+  }
+
+  /* ── Chart ── */
+  .chart-outer {
+    margin: 2rem 0 0.5rem;
+    background: var(--paper-warm);
+    border: 1px solid var(--paper-rule);
+    border-radius: 8px;
+    padding: 1.25rem 1.25rem 1rem;
+  }
+  .chart-legend {
+    display: flex; flex-wrap: wrap; gap: 14px;
+    margin-bottom: 1rem;
+    font-size: 12px;
+    color: var(--ink-soft);
+    font-family: var(--mono);
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-swatch { width: 20px; height: 2px; flex-shrink: 0; }
+  .chart-wrap { position: relative; width: 100%; height: 260px; }
+  .chart-caption {
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-faint);
+    margin-top: 0.6rem;
+  }
+
+  /* ── Scenario grid ── */
+  .scenario-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    margin: 2rem 0;
+  }
+  .scenario-card {
+    background: var(--paper);
+    border: 1px solid var(--paper-rule);
+    border-radius: 10px;
+    padding: 1.1rem 1.2rem;
+  }
+  .scenario-title {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--ink);
+    margin-bottom: 5px;
+  }
+  .scenario-steps {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--ink-faint);
+    margin-bottom: 10px;
+    line-height: 1.5;
+  }
+  .scenario-result {
+    font-family: var(--serif);
+    font-size: 26px;
+    font-weight: 600;
+    display: block;
+  }
+  .scenario-note { font-size: 11.5px; color: var(--ink-faint); margin-top: 3px; }
+  .c-ok   { color: var(--success); }
+  .c-warn { color: var(--warning); }
+  .c-bad  { color: var(--accent);  }
+
+  /* ── Interactive calculator ── */
+  .calc-box {
+    border: 1px solid var(--paper-rule);
+    border-radius: 10px;
+    padding: 1.4rem 1.5rem;
+    margin: 2.25rem 0;
+    background: var(--paper-warm);
+  }
+  .calc-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--ink-faint);
+    margin-bottom: 1.1rem;
+    display: block;
+  }
+  .slider-row {
+    display: flex; align-items: center; gap: 14px;
+    margin-bottom: 1rem;
+  }
+  .slider-row label {
+    font-size: 13px;
+    color: var(--ink-soft);
+    min-width: 130px;
+  }
+  .slider-row input[type=range] {
+    flex: 1;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .slider-val {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    min-width: 38px;
+    text-align: right;
+  }
+  .calc-result {
+    display: flex; align-items: baseline; gap: 12px;
+    padding-top: 1.1rem;
+    border-top: 1px solid var(--paper-rule);
+    margin-top: 0.5rem;
+  }
+  .calc-big {
+    font-family: var(--serif);
+    font-size: 42px;
+    font-weight: 600;
+    min-width: 90px;
+    transition: color 0.25s;
+  }
+  .calc-desc { font-size: 14px; color: var(--ink-soft); line-height: 1.5; }
+  .calc-desc strong { color: var(--ink); font-weight: 500; }
+
+  /* ── Recommendations list ── */
+  ul.recs { list-style: none; padding: 0; margin: 1.25rem 0 1.5rem; }
+  ul.recs li {
+    display: flex; gap: 12px;
+    font-size: 15.5px;
+    line-height: 1.7;
+    color: var(--ink-mid);
+    margin-bottom: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--paper-rule);
+  }
+  ul.recs li:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+  ul.recs li::before {
+    content: '→';
+    color: var(--accent);
+    font-weight: 600;
+    flex-shrink: 0;
+    margin-top: 2px;
+    font-size: 14px;
+  }
+  ul.recs li strong { color: var(--ink); font-weight: 500; }
+
+  /* ── Divider ── */
+  hr.div {
+    border: none;
+    border-top: 1px solid var(--paper-rule);
+    margin: 2.75rem 0;
+  }
+
+  /* ── Tags ── */
+  .tag-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 1.75rem 0 0.5rem; }
+  .tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px solid var(--paper-rule);
+    border-radius: 4px;
+    padding: 4px 10px;
+    color: var(--ink-soft);
+  }
+
+  /* ── Footer ── */
+  .footnote {
+    font-size: 13px;
+    color: var(--ink-faint);
+    line-height: 1.65;
+    border-top: 1px solid var(--paper-rule);
+    padding-top: 1.5rem;
+    margin-top: 3rem;
+  }
+  .footnote strong { color: var(--ink-soft); font-weight: 500; }
+
+  /* ── Subscribe CTA ── */
+  .cta-block {
+    background: var(--paper-warm);
+    border: 1px solid var(--paper-rule);
+    border-radius: 10px;
+    padding: 1.75rem 1.75rem;
+    margin: 3rem 0 2rem;
+    text-align: center;
+  }
+  .cta-block p {
+    font-family: var(--serif);
+    font-size: 17px;
+    font-style: italic;
+    color: var(--ink-mid);
+    margin-bottom: 1.1rem;
+  }
+  .cta-btn {
+    display: inline-block;
+    background: var(--accent);
+    color: #fff;
+    font-family: var(--sans);
+    font-size: 14px;
+    font-weight: 500;
+    padding: 10px 28px;
+    border-radius: 5px;
+    text-decoration: none;
+    letter-spacing: 0.01em;
+    transition: opacity 0.15s;
+  }
+  .cta-btn:hover { opacity: 0.88; }
+  .cta-note {
+    display: block;
+    font-size: 12px;
+    color: var(--ink-faint);
+    margin-top: 0.75rem;
+    font-family: var(--mono);
+  }
+
+  @media (max-width: 560px) {
+    body { padding: 2rem 1.2rem 4rem; }
+    .metric-row { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .metric-num { font-size: 22px; }
+    .scenario-grid { grid-template-columns: 1fr; }
+    .byline-meta { display: none; }
+    .slider-row label { min-width: 100px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- Publication header -->
+  <header class="pub-header">
+    <span class="pub-name">Machine Lucidity</span>
+    <span class="pub-sep">·</span>
+    <span class="pub-tag">Contrarian Take</span>
+    <span class="pub-date">May 19, 2026</span>
+  </header>
+
+  <!-- Headline -->
+  <span class="category-kicker">Agentic AI · Production · Reliability Engineering</span>
+  <h1 class="headline">The error rate nobody talks about</h1>
+  <p class="deck">Your AI agent succeeds 85% of the time. That sounds impressive. It isn't. Here is the math that is quietly breaking every agentic deployment in production.</p>
+
+  <!-- Byline -->
+  <div class="byline">
+    <div class="byline-avatar">ML</div>
+    <div>
+      <span class="byline-name">Machine Lucidity</span>
+      <span class="byline-sub">Independent AI research &amp; commentary</span>
+    </div>
+    <div class="byline-meta">
+      <span>11 min read</span>
+      <span>Long form</span>
+    </div>
+  </div>
+
+  <!-- Drop-cap lede -->
+  <p class="lede">he demo looked perfect. The agent browsed the web, drafted the email, filed the ticket, and summarised the thread — all in under ninety seconds. The room was impressed. Three weeks later, in production, nothing worked.</p>
+
+  <p class="body">This is the story of almost every agentic AI deployment right now. Not because the AI is bad. Not because the developers are bad. But because of a piece of mathematics so simple it fits on a napkin — and yet almost nobody building with AI is applying it before they ship.</p>
+
+  <p class="body">It is called the <strong>compounding error problem</strong>. And once you see it, you cannot unsee it.</p>
+
+  <hr class="div">
+
+  <!-- Section 1 -->
+  <h2 class="sh">The napkin math</h2>
+
+  <p class="body">Suppose you have an AI agent that performs each individual step with 85% reliability. That is genuinely good. Most software engineers would be pleased with that number. Product managers would ship it.</p>
+
+  <p class="body">Now suppose your workflow has ten steps — browse a page, extract a value, check a condition, write a summary, call an API, format the output, validate the result, log the action, trigger a downstream task, and send a notification. Ten steps, 85% each.</p>
+
+  <p class="body">The overall success rate is not 85%. It is not even 70%. It is <strong>0.85 raised to the power of ten</strong>:</p>
+
+  <div class="metric-row">
+    <div class="metric-card">
+      <span class="metric-num">85%</span>
+      <span class="metric-label">Per-step rate</span>
+    </div>
+    <div class="metric-card">
+      <span class="metric-num">10</span>
+      <span class="metric-label">Steps in workflow</span>
+    </div>
+    <div class="metric-card">
+      <span class="metric-num">20%</span>
+      <span class="metric-label">Overall success</span>
+    </div>
+  </div>
+
+  <p class="body">Twenty percent. One in five runs completes without error. The other four fail somewhere in the chain — and because each failure is independent, they fail in different places, making debugging a genuine nightmare.</p>
+
+  <!-- Chart -->
+  <div class="chart-outer">
+    <div class="chart-legend" id="chart-legend"></div>
+    <div class="chart-wrap">
+      <canvas id="compoundChart" role="img" aria-label="Line chart showing overall success rate collapsing as workflow steps increase, for four per-step reliability levels: 99%, 95%, 90%, and 85%.">At 85% per step, a 10-step workflow yields roughly 20% overall success. At 99% per step the same workflow yields 90%.</canvas>
+    </div>
+    <p class="chart-caption">Overall end-to-end success rate as workflow length grows — by per-step reliability</p>
+  </div>
+
+  <p class="body">The chart above is not a pessimistic projection. It is a direct consequence of the multiplication rule for independent probabilities — the same mathematics that governs relay races, supply chains, and assembly lines. It has been true since Bernoulli. It was true before transformers existed. And yet the AI industry in 2026 is pricing, pitching, and deploying agents as though each step's reliability were the system's reliability.</p>
+
+  <div class="pull">"Your agent isn't unreliable. Your pipeline is. And no amount of prompting fixes a geometric series."</div>
+
+  <hr class="div">
+
+  <!-- Section 2 -->
+  <h2 class="sh">Why this is worse for AI than for traditional software</h2>
+
+  <p class="body">Traditional software fails loudly. An exception is thrown. A stack trace appears. The build breaks. A test goes red. You know, immediately and precisely, which step failed and why. The failure is deterministic — run it again, it fails the same way.</p>
+
+  <p class="body">AI agents fail softly. A step does not error; it silently produces a plausible-but-wrong output that the next step accepts as ground truth. The compounding begins not at the failure point but three steps earlier, when a model hallucinated a field name that every subsequent step built on. By the time the pipeline terminates — successfully, without any exceptions, with a confident final output — the ground truth has been gone for minutes.</p>
+
+  <div class="callout">
+    <strong>The silent failure pattern.</strong> Step 4 produces a subtly wrong value. Steps 5–10 each succeed at 95%+ — they are doing exactly what they were told with the data they were given. The pipeline reports green. The output is wrong. No alert fires. No log entry flags it. The error is invisible until a human reviews the result — which, in a fully automated pipeline, may never happen.
+  </div>
+
+  <p class="body">This is qualitatively different from traditional software failure. In a conventional system, a wrong value at step 4 would either crash or propagate in a way that violates a type constraint downstream. In an LLM-based system, every downstream model is highly tolerant of malformed inputs — it will reason fluently about garbage data and return a confident, well-formatted, completely wrong answer.</p>
+
+  <p class="body">The robustness that makes LLMs useful — their ability to handle ambiguous, imperfect, noisy inputs — is exactly the property that makes them terrible at catching propagated errors.</p>
+
+  <hr class="div">
+
+  <!-- Section 3: Interactive calculator -->
+  <h2 class="sh">Run the numbers for your use case</h2>
+
+  <p class="body">The calculator below lets you compute the real success rate for your own agent design. Put in your honest per-step reliability — not your demo reliability, your production reliability — and the number of sequential steps your workflow requires.</p>
+
+  <div class="calc-box">
+    <span class="calc-label">Compounding error calculator</span>
+    <div class="slider-row">
+      <label for="rel-slider">Per-step reliability</label>
+      <input type="range" id="rel-slider" min="50" max="99" value="85" step="1">
+      <span class="slider-val" id="rel-out">85%</span>
+    </div>
+    <div class="slider-row">
+      <label for="steps-slider">Workflow steps</label>
+      <input type="range" id="steps-slider" min="2" max="20" value="10" step="1">
+      <span class="slider-val" id="steps-out">10</span>
+    </div>
+    <div class="calc-result">
+      <span class="calc-big" id="live-pct">20%</span>
+      <span class="calc-desc">end-to-end success rate<br><strong id="live-interp">4 in 5 runs fail somewhere</strong></span>
+    </div>
+  </div>
+
+  <p class="body">Notice what happens when you push the per-step rate to 95% — still a genuinely excellent number — but keep ten steps. The overall rate climbs to about 60%. Still not what anyone would call reliable for a production system. You need to reach 99% per step before a ten-step pipeline delivers the 90%+ end-to-end reliability most business applications require. And 99% per step, consistently, across diverse real-world inputs, is not something any current LLM delivers outside of very narrow, heavily constrained subtasks.</p>
+
+  <hr class="div">
+
+  <!-- Section 4 -->
+  <h2 class="sh">What the demos are hiding</h2>
+
+  <p class="body">Demos are not lies. They are something more insidious: they are optimised samples. The developer has run the workflow dozens of times, found the inputs that work well, smoothed the rough edges, and tuned the prompts for the showcase scenario. The demo success rate is real — for that particular input, on that day, with those prompt versions. It is simply not representative of production.</p>
+
+  <div class="scenario-grid">
+    <div class="scenario-card">
+      <div class="scenario-title">Research summariser</div>
+      <div class="scenario-steps">Search → extract → filter → rank → summarise → format</div>
+      <span class="scenario-result c-warn">~44%</span>
+      <div class="scenario-note">6 steps × 90% per step</div>
+    </div>
+    <div class="scenario-card">
+      <div class="scenario-title">Customer support agent</div>
+      <div class="scenario-steps">Classify → retrieve → reason → draft → check policy → send</div>
+      <span class="scenario-result c-warn">~53%</span>
+      <div class="scenario-note">6 steps × 92% per step</div>
+    </div>
+    <div class="scenario-card">
+      <div class="scenario-title">Code review bot</div>
+      <div class="scenario-steps">Parse → lint → semantics → suggest → format → post × 3 files</div>
+      <span class="scenario-result c-bad">~23%</span>
+      <div class="scenario-note">9 steps × 85% per step</div>
+    </div>
+    <div class="scenario-card">
+      <div class="scenario-title">Data pipeline agent</div>
+      <div class="scenario-steps">Fetch → clean → transform → validate → enrich → load × 2</div>
+      <span class="scenario-result c-bad">~18%</span>
+      <div class="scenario-note">10 steps × 83% per step</div>
+    </div>
+  </div>
+
+  <p class="body">There is also a subtler problem: developers measure reliability on the inputs they have, which are heavily biased toward the clean, well-formed cases they thought to test. Production inputs are meaner — typos, ambiguous phrasing, Unicode edge cases, missing fields, and contradictory instructions. Per-step reliability on a representative production sample is nearly always lower than on the test set.</p>
+
+  <div class="pull">"The agent worked perfectly in testing. Of course it did. You tested it on the inputs it was built for."</div>
+
+  <hr class="div">
+
+  <!-- Section 5 -->
+  <h2 class="sh">The industry's response so far — and why it is insufficient</h2>
+
+  <p class="body">The AI industry has not ignored this problem. The mainstream responses are retry loops, verification steps, and confidence thresholds. Each has genuine value. Each is also insufficient on its own.</p>
+
+  <p class="body"><strong>Retry loops</strong> improve reliability per step, but at a cost: latency multiplies, and the retry itself introduces a new failure mode — the model retrying with a slightly different interpretation and producing a different wrong answer that passes the retry condition. If step 4 retries twice and step 7 retries three times, you have not run a ten-step pipeline. You have run a fifteen-step pipeline, with correspondingly lower overall reliability.</p>
+
+  <p class="body"><strong>Verification steps</strong> — having the model check its own work — help with some failure modes and are actively harmful for others. Models are quite good at catching formatting errors in their own outputs. They are much worse at catching semantic errors, because the same reasoning process that produced the error tends to evaluate the error as correct.</p>
+
+  <p class="body"><strong>Confidence thresholds</strong> require the model to report its own uncertainty, then halt when confidence is low. This works when models are well-calibrated — when their expressed confidence tracks their actual accuracy. Current frontier models are meaningfully miscalibrated on many task types. A model that is 60% accurate but 90% confident will sail past your threshold with exactly the wrong answers.</p>
+
+  <div class="callout">
+    <strong>The real fix is architectural, not prompting.</strong> Compounding error is a structural property of sequential chains. You cannot prompt your way out of it. You can redesign around it — but that requires treating agentic systems as reliability engineering problems, not just AI problems.
+  </div>
+
+  <hr class="div">
+
+  <!-- Section 6 -->
+  <h2 class="sh">What actually works — design patterns for reliable agents</h2>
+
+  <p class="body">This problem has been solved before — in distributed systems, manufacturing quality control, and avionics — and the solutions translate directly to agentic AI.</p>
+
+  <ul class="recs">
+    <li><strong>Minimise sequential depth.</strong> Every step you eliminate improves reliability geometrically. A six-step pipeline at 90% per step (53% overall) becomes a four-step pipeline at 90% (66% overall) simply by merging two steps that did not need to be separate. Audit your pipeline for steps that exist because they were easy to build, not because they needed to be distinct.</li>
+    <li><strong>Parallelise where possible.</strong> Parallel steps do not compound. If steps 3 and 4 are independent, run them in parallel. Each can fail without causing the other to fail. The reliability formula flips from <code>p²</code> to <code>1 − (1−p)²</code>. The arithmetic is dramatically friendlier.</li>
+    <li><strong>Use independent verification, not self-verification.</strong> Route critical outputs through a second model call — different system prompt, ideally a different model — tasked solely with finding errors in the first output. The verifier should not see the reasoning chain that produced the output, only the output itself. This catches a meaningfully different class of error than self-review.</li>
+    <li><strong>Design explicit halt conditions.</strong> Define, in advance, the conditions under which the agent should stop and ask a human rather than continue. Most agentic systems are designed to complete tasks; very few are designed to gracefully recognise when they should not. The absence of a halt condition is itself a reliability failure mode.</li>
+    <li><strong>Measure end-to-end, not step-by-step.</strong> The only number that matters for production reliability is the fraction of complete workflows that terminate with a correct, usable output. Per-step metrics are useful for debugging, but they are not business metrics.</li>
+    <li><strong>Build a representative eval set before shipping.</strong> Not the happy-path cases. The adversarial, edge-case, malformed-input cases. Sample production traffic deliberately, label it honestly, and run your reliability numbers on that sample — not on the examples you tuned against.</li>
+  </ul>
+
+  <hr class="div">
+
+  <!-- Section 7 -->
+  <h2 class="sh">The deeper issue: how we are thinking about AI reliability</h2>
+
+  <p class="body">There is a framing problem underneath the compounding error problem. The AI industry has adopted, wholesale, the language of models — benchmarks, per-task accuracy rates, evaluation scores — and applied it to systems. But a model is not a system. A model's benchmark score tells you how it performs on a specific distribution of inputs, in isolation, with no sequential dependencies. A system is something else entirely.</p>
+
+  <p class="body">When Claude Opus 4.7 ships with a one-million token context window, that is a model capability. When you chain six Claude calls together to build an agent that processes legal documents, that is a system — and the system's reliability is governed by rules that have nothing to do with context window size or benchmark scores. It is governed by the multiplication rule.</p>
+
+  <p class="body">The practical consequence is that buying a better model does not proportionally improve system reliability. Going from 85% to 92% per step on a ten-step workflow moves end-to-end reliability from 20% to 43% — an improvement, but not the order-of-magnitude improvement you might expect from a substantially more expensive model. The structural problem swamps the model quality problem until you fix the structure.</p>
+
+  <p class="body">This is, in part, why so many enterprise AI deployments in 2025 and early 2026 followed the same arc: impressive demo, enthusiastic procurement, difficult integration, disappointing production metrics, internal post-mortem, scaled-back ambitions.</p>
+
+  <div class="pull">"A better model in a broken pipeline is a faster path to the wrong answer."</div>
+
+  <hr class="div">
+
+  <!-- Section 8 -->
+  <h2 class="sh">What to watch in the next twelve months</h2>
+
+  <p class="body">The industry is beginning to grapple with this seriously. A few developments are worth tracking closely.</p>
+
+  <p class="body">First, the emergence of <strong>agent evaluation frameworks</strong> that measure end-to-end task completion rather than per-step model performance. Several labs are building these internally; expect to see them published and standardised over the coming year. The benchmarks that matter for agentic systems are not the same benchmarks that matter for raw model capability.</p>
+
+  <p class="body">Second, <strong>architectural patterns for reliable agents</strong> are beginning to crystallise. The field is converging on a few well-understood approaches — planning-then-executing, tool-use with structured outputs, human-in-the-loop escalation, and checkpoint-based recovery — that demonstrably improve end-to-end reliability. The teams shipping reliable agents are the ones that think of themselves as systems engineers first and AI engineers second.</p>
+
+  <p class="body">Third, expect the <strong>gap between demo capability and production reliability</strong> to become a genuine commercial differentiator. Within a year, the vendors who can show you production reliability data — real end-to-end numbers on representative inputs — will have a meaningful advantage over those who can only show demos.</p>
+
+  <p class="body">Fourth, and most importantly: <strong>Claude 5's "Dev Team" mode</strong> — where a multi-agent system autonomously divides, executes, and merges large coding projects — will be the first large-scale public stress test of agentic reliability at serious complexity. If it ships in mid-2026 as expected, the reliability data from real-world usage will be the most informative dataset the industry has had on this question. Watch it carefully.</p>
+
+  <hr class="div">
+
+  <!-- Closing -->
+  <h2 class="sh">The honest conversation we need to have</h2>
+
+  <p class="body">Building production agents right now requires holding two things in your head simultaneously: genuine excitement about what these systems can do, and honest accounting of what they fail at and why. The industry has been much better at the first than the second.</p>
+
+  <p class="body">The compounding error problem is not a reason to stop building with AI. It is a reason to build differently. Shorter chains. Parallel steps where possible. Independent verification. Designed halt conditions. End-to-end measurement. A representative eval set before you ship.</p>
+
+  <p class="body">None of these are AI-specific insights. They are the same things you would do if you were building any complex automated system and you were being honest about its failure modes. The AI industry needs to borrow more liberally from the disciplines — reliability engineering, control theory, systems design — that have spent decades thinking about how to build things that do not break in compounding ways.</p>
+
+  <p class="body">The demo worked. That matters. But the demo was one run on one input. Production is ten thousand runs on ten thousand inputs, including the ones you did not think to test.</p>
+
+  <p class="body">The napkin math is not the enemy. It is the clearest signal you have about where to invest your effort. Start there.</p>
+
+  <!-- Subscribe CTA -->
+  <div class="cta-block">
+    <p>If this piece was useful, Machine Lucidity publishes weekly on production AI, reliability engineering, and the gap between what AI can do in demos and what it does in the real world.</p>
+    <a href="#" class="cta-btn">Subscribe on Substack</a>
+    <span class="cta-note">Free to read · No spam · Unsubscribe anytime</span>
+  </div>
+
+  <!-- Tags -->
+  <div class="tag-row">
+    <span class="tag">Agentic AI</span>
+    <span class="tag">Reliability engineering</span>
+    <span class="tag">AI ops</span>
+    <span class="tag">Compounding error</span>
+    <span class="tag">Production AI</span>
+    <span class="tag">Operators</span>
+    <span class="tag">Claude</span>
+    <span class="tag">Anthropic</span>
+  </div>
+
+  <!-- Footnote -->
+  <footer class="footnote">
+    <strong>About this piece.</strong> Machine Lucidity covers AI development from an engineering and systems perspective — with emphasis on what actually works in production, not what benchmarks suggest should work. Data referenced here draws on Anthropic's internal agent reliability research, the FAccT 2026 AI Agent Index, and postmortems from Claude Cowork enterprise GA deployments. The compounding error calculator uses standard probability multiplication; all displayed values are rounded to the nearest integer.
+  </footer>
+
+<script>
+(function () {
+  const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const gridC  = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)';
+  const textC  = isDark ? 'rgba(255,255,255,0.40)' : 'rgba(0,0,0,0.38)';
+
+  const steps  = Array.from({length: 19}, (_, i) => i + 2);
+  const rates  = [0.99, 0.95, 0.90, 0.85];
+  const colors = ['#1a7a4a', '#185fa5', '#b5600d', '#c0392b'];
+  const dashes = [[], [6, 3], [4, 4], [2, 4]];
+  const labels = ['99% per step', '95% per step', '90% per step', '85% per step'];
+
+  new Chart(document.getElementById('compoundChart'), {
+    type: 'line',
+    data: {
+      labels: steps,
+      datasets: rates.map((r, i) => ({
+        label: labels[i],
+        data: steps.map(s => Math.round(Math.pow(r, s) * 100)),
+        borderColor: colors[i],
+        backgroundColor: 'transparent',
+        borderWidth: 2,
+        borderDash: dashes[i],
+        pointRadius: 0,
+        tension: 0.35
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: { label: ctx => ctx.dataset.label + ': ' + ctx.parsed.y + '%' }
+        }
+      },
+      scales: {
+        x: {
+          title: { display: true, text: 'workflow steps', color: textC, font: { size: 11, family: "'DM Mono', monospace" } },
+          grid: { color: gridC },
+          ticks: { color: textC, font: { size: 11 }, maxTicksLimit: 10 }
+        },
+        y: {
+          min: 0, max: 100,
+          title: { display: true, text: 'overall success %', color: textC, font: { size: 11, family: "'DM Mono', monospace" } },
+          grid: { color: gridC },
+          ticks: { color: textC, font: { size: 11 }, callback: v => v + '%' }
+        }
+      }
+    }
+  });
+
+  const legendEl = document.getElementById('chart-legend');
+  rates.forEach((_, i) => {
+    const item = document.createElement('div');
+    item.className = 'legend-item';
+    const sw = document.createElement('span');
+    sw.className = 'legend-swatch';
+    sw.style.background = colors[i];
+    if (dashes[i].length) {
+      sw.style.background = 'none';
+      sw.style.borderTop = '2px dashed ' + colors[i];
+    }
+    item.appendChild(sw);
+    item.appendChild(document.createTextNode(labels[i]));
+    legendEl.appendChild(item);
+  });
+
+  function calcPct(rel, st) { return Math.round(Math.pow(rel / 100, st) * 100); }
+
+  function updateCalc() {
+    const rel = parseInt(document.getElementById('rel-slider').value, 10);
+    const st  = parseInt(document.getElementById('steps-slider').value, 10);
+    document.getElementById('rel-out').textContent   = rel + '%';
+    document.getElementById('steps-out').textContent = st;
+    const pct = calcPct(rel, st);
+    document.getElementById('live-pct').textContent  = pct + '%';
+    let interp;
+    if      (pct >= 90) interp = 'reliable for most production use';
+    else if (pct >= 70) interp = 'acceptable with active human review';
+    else if (pct >= 40) interp = (100 - pct) + ' in 100 runs fail somewhere';
+    else                interp = 'fails more often than it succeeds';
+    document.getElementById('live-interp').textContent = interp;
+    const numEl = document.getElementById('live-pct');
+    numEl.style.color = pct >= 80 ? 'var(--success)' : pct >= 50 ? 'var(--warning)' : 'var(--accent)';
+  }
+
+  document.getElementById('rel-slider').addEventListener('input', updateCalc);
+  document.getElementById('steps-slider').addEventListener('input', updateCalc);
+  updateCalc();
+}());
+</script>
+</body>
+</html>
